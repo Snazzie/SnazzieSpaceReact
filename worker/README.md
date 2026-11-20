@@ -11,6 +11,12 @@ GraphQL API authenticated as you).
 KV namespace `github-stats` (id `8a72d7e2281f458682db02c920092ef9`) is already
 created on the `cooper` account and wired in `wrangler.jsonc`.
 
+The traffic snapshot aggregates every active zone in the account that owns
+`CF_ZONE_TAG`. `CF_ANALYTICS_TOKEN` must have Zone Read and Analytics Read
+permissions for every zone in that account. A failed zone lookup or analytics
+query leaves the previous snapshot in KV. The `site` scope remains limited to
+`CF_ZONE_TAG`; `all` covers the account.
+
 ## One-time setup
 
 ```sh

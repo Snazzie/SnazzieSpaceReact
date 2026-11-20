@@ -39,7 +39,7 @@ export const experience: Experience[] = [
         period: "2025 – Present",
         title: "Shopping With Confidence",
         description:
-          "Maintaining backend systems for size data and the ASOS product page, with a major focus on improving product size recommendations to reduce customer order returns.",
+          "Owning product review systems and maintaining backend systems for size data and the ASOS product page, with a major focus on improving product size recommendations to reduce customer order returns.",
       },
       {
         period: "2022–2024",

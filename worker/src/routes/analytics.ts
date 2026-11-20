@@ -1,17 +1,3 @@
-/**
- * GET /analytics — traffic snapshots, two scopes: { site, all }.
- *   site = the snazzie.space zone (CF_ZONE_TAG)
- *   all  = every zone the token can see, summed together
- *
- * Weekly cron pulls the last 30 days from each zone's `httpRequests1dGroups`
- * dataset and writes the combined JSON to KV; the route serves it with versioned
- * edge caching. Web Analytics RUM is not used (not enabled); the free plan caps
- * adaptive queries to 1 day and blocks refererHost/uniq, so everything comes
- * from the 1dGroups aggregate maps.
- *
- * "all" only spans multiple domains when the token's Zone Resources include them
- * — a snazzie.space-only token makes `all` equal `site`.
- */
 
 import { Hono } from "hono";
 import type { Env } from "../env";
@@ -118,6 +104,7 @@ async function fetchZoneTags(env: Env): Promise<string[]> {
     tags.push(...json.result.map((zone) => zone.id));
     page++;
   } while (page <= totalPages);
+  if (!tags.includes(env.CF_ZONE_TAG as string)) throw new Error("Site zone missing from active account zones");
   return [...new Set(tags)];
 }
 
