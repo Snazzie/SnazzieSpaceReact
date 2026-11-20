@@ -90,14 +90,35 @@ async function cfGql<T>(env: Env, query: string): Promise<T> {
   return json.data;
 }
 
-/** All active zone tags the token can read (REST). Empty on failure. */
 async function fetchZoneTags(env: Env): Promise<string[]> {
-  const res = await fetch("https://api.cloudflare.com/client/v4/zones?per_page=50&status=active", {
-    headers: { Authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` },
-  });
-  if (!res.ok) return [];
-  const json = (await res.json()) as { result?: Array<{ id: string }> };
-  return (json.result ?? []).map((z) => z.id);
+  const headers = { Authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` };
+  const zoneResponse = await fetch(`https://api.cloudflare.com/client/v4/zones/${env.CF_ZONE_TAG}`, { headers });
+  if (!zoneResponse.ok) throw new Error(`Cloudflare zone API ${zoneResponse.status}`);
+  const zone = await zoneResponse.json() as { success?: boolean; result?: { account?: { id?: string } } };
+  const accountId = zone.result?.account?.id;
+  if (!zone.success || !accountId) throw new Error("Cloudflare zone account unavailable");
+
+  const tags: string[] = [];
+  let page = 1;
+  let totalPages: number;
+  do {
+    const params = new URLSearchParams({ "account.id": accountId, status: "active", per_page: "50", page: String(page) });
+    const res = await fetch(`https://api.cloudflare.com/client/v4/zones?${params}`, { headers });
+    if (!res.ok) throw new Error(`Cloudflare zones API ${res.status}`);
+    const json = await res.json() as {
+      success?: boolean;
+      result?: Array<{ id: string; account?: { id?: string } }>;
+      result_info?: { total_pages?: number };
+    };
+    totalPages = json.result_info?.total_pages ?? -1;
+    if (!json.success || !Array.isArray(json.result) || !Number.isInteger(totalPages) || totalPages < 0 ||
+        json.result.some((zone) => !zone.id || zone.account?.id !== accountId)) {
+      throw new Error("Invalid Cloudflare zones response");
+    }
+    tags.push(...json.result.map((zone) => zone.id));
+    page++;
+  } while (page <= totalPages);
+  return [...new Set(tags)];
 }
 
 /** One zone's last-30-day daily rows. */
@@ -124,7 +145,8 @@ async function fetchDays(env: Env, zoneTag: string): Promise<Day1d[]> {
     }
   }`;
   const data = await cfGql<{ viewer: { zones: Array<{ httpRequests1dGroups: Day1d[] }> } }>(env, query);
-  return data.viewer.zones[0]?.httpRequests1dGroups ?? [];
+  if (!data.viewer.zones[0]) throw new Error(`Cloudflare analytics unavailable for zone ${zoneTag}`);
+  return data.viewer.zones[0].httpRequests1dGroups ?? [];
 }
 
 function topBreakdown(
@@ -151,7 +173,7 @@ async function snapshotFor(env: Env, zoneTags: string[]): Promise<TrafficSnapsho
 
   let zonesWithData = 0;
   for (const tag of zoneTags) {
-    const days = await fetchDays(env, tag).catch(() => [] as Day1d[]);
+    const days = await fetchDays(env, tag);
     if (days.length) zonesWithData++;
     for (const d of days) {
       const day = dayMap.get(d.dimensions.date) ?? { requests: 0, pageViews: 0 };
@@ -195,12 +217,9 @@ async function snapshotFor(env: Env, zoneTags: string[]): Promise<TrafficSnapsho
 async function computeTraffic(env: Env): Promise<TrafficData> {
   const siteTag = env.CF_ZONE_TAG as string;
   const allTags = await fetchZoneTags(env);
-  // Fall back to the single site zone if zone enumeration is unavailable.
-  const everyTag = allTags.length ? allTags : [siteTag];
-
   const [site, all] = await Promise.all([
     snapshotFor(env, [siteTag]),
-    snapshotFor(env, everyTag),
+    snapshotFor(env, allTags),
   ]);
 
   return { updatedAt: new Date().toISOString(), site, all };

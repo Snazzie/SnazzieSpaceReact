@@ -19,6 +19,22 @@ export interface Project {
 
 export const projects: Project[] = [
   {
+    title: "MARS Control",
+    description:
+      "Self-hosted developer tools for running CI, cross-platform workspaces and AI code review on your own hardware.",
+    href: "https://marscontrol.dev",
+    image: "https://marscontrol.dev/og.png",
+    featured: true,
+    imageFit: "cover",
+    imgWidth: 2400,
+    imgHeight: 1260,
+    details: [
+      "Run CI on your own macOS, Windows and Linux hardware",
+      "Develop and test in isolated cross-platform workspaces",
+      "Review code with AI using self-hosted infrastructure",
+    ],
+  },
+  {
     title: "Snazzie FM",
     description:
       "An AI-powered comedy radio station that writes and voices its own call-in shows, with a full cast of characters you can listen to right in the browser.",

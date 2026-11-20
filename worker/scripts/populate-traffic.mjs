@@ -38,12 +38,30 @@ async function gql(query) {
 }
 
 async function zoneTags() {
-  const res = await fetch("https://api.cloudflare.com/client/v4/zones?per_page=50&status=active", {
-    headers: { Authorization: `Bearer ${TOKEN}` },
-  });
-  if (!res.ok) return [];
-  const json = await res.json();
-  return (json.result ?? []).map((z) => z.id);
+  const headers = { Authorization: `Bearer ${TOKEN}` };
+  const zoneResponse = await fetch(`https://api.cloudflare.com/client/v4/zones/${ZONE}`, { headers });
+  if (!zoneResponse.ok) throw new Error(`Cloudflare zone API ${zoneResponse.status}`);
+  const zone = await zoneResponse.json();
+  const accountId = zone.result?.account?.id;
+  if (!zone.success || !accountId) throw new Error("Cloudflare zone account unavailable");
+
+  const tags = [];
+  let page = 1;
+  let totalPages;
+  do {
+    const params = new URLSearchParams({ "account.id": accountId, status: "active", per_page: "50", page: String(page) });
+    const res = await fetch(`https://api.cloudflare.com/client/v4/zones?${params}`, { headers });
+    if (!res.ok) throw new Error(`Cloudflare zones API ${res.status}`);
+    const json = await res.json();
+    totalPages = json.result_info?.total_pages ?? -1;
+    if (!json.success || !Array.isArray(json.result) || !Number.isInteger(totalPages) || totalPages < 0 ||
+        json.result.some((item) => !item.id || item.account?.id !== accountId)) {
+      throw new Error("Invalid Cloudflare zones response");
+    }
+    tags.push(...json.result.map((item) => item.id));
+    page++;
+  } while (page <= totalPages);
+  return [...new Set(tags)];
 }
 
 async function fetchDays(zoneTag) {
@@ -65,7 +83,8 @@ async function fetchDays(zoneTag) {
     }
   } } }`;
   const data = await gql(query);
-  return data.viewer.zones[0]?.httpRequestsAdaptiveGroups ?? [];
+  if (!data.viewer.zones[0]) throw new Error(`Cloudflare analytics unavailable for zone ${zoneTag}`);
+  return data.viewer.zones[0].httpRequestsAdaptiveGroups ?? [];
 }
 
 const top = (tally, limit, drop = []) =>
@@ -87,10 +106,7 @@ async function snapshotFor(tags) {
 
   let zonesWithData = 0;
   for (const tag of tags) {
-    const hours = await fetchDays(tag).catch((e) => {
-      process.stderr.write(`warn: zone ${tag} failed: ${e.message}\n`);
-      return [];
-    });
+    const hours = await fetchDays(tag);
     if (hours.length) zonesWithData++;
     for (const h of hours) {
       const dateStr = h.dimensions.datetimeHour.split('T')[0];
@@ -135,8 +151,7 @@ async function snapshotFor(tags) {
 
 async function main() {
   const allTags = await zoneTags();
-  const everyTag = allTags.length ? allTags : [ZONE];
-  const [site, all] = await Promise.all([snapshotFor([ZONE]), snapshotFor(everyTag)]);
+  const [site, all] = await Promise.all([snapshotFor([ZONE]), snapshotFor(allTags)]);
   process.stdout.write(JSON.stringify({ updatedAt: new Date().toISOString(), site, all }, null, 2));
 }
 
